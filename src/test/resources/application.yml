@@ -1,0 +1,14 @@
+allowed:
+  origins: http://localhost:3000
+jwt:
+  secret: 0123456789_0123456789_0123456789_0123
+  expirationMs: 3600000
+spring:
+  jpa:
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.MySQLDialect
+  main:
+    allow-bean-definition-overriding: true
+
+

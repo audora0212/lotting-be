@@ -1,211 +1,72 @@
-# Lotting Backend 애플리케이션
+# Lotting Backend
 
-### 해당 프로젝트는 '도심역 민간임대주택 창립준비위원회' 전산화 과정의 '외주 프로젝트' 입니다.
-Spring Boot 기반의 Lotting Backend 애플리케이션은 고객 등록, 입금내역 관리, 단계별 납입 처리, 수수료 및 환불 관리 등 다양한 행정 업무를 지원하는 백엔드 솔루션입니다.
+## 개요(문제정의/요구사항)
 
-- 최영찬 - 백엔드 개발
-- 이승준 - 프론트엔드 개발
+- 도심역 민간임대주택 준비위의 회원·입금·단계별 납입·환불을 전산화
+- 대출/자납, 면제/할인 등 복잡한 금전 로직을 데이터로 일관 처리
+- 대용량 엑셀 업/다운, 진행상황 피드백, 보안·권한 관리 필요
 
-## [사용 설명서 (PDF)](./사용설명서.pdf)
-## [전산화 작업 설명 및 요약 (PDF)](./전산화%20작업%20설명%20및%20요약.pdf)
+## 왜 이런 설계를 택했는지
 
+- 단순 CRUD를 넘어선 “금전 분배 규칙”을 명확히 하기 위해 도메인 중심 설계(Service 중심 규칙, Entity 최소 책임) 채택
+- 입금 분배·상태 재계산을 순차/원자적으로 처리하도록 `CustomerService.recalculateEverything`에 응집
+- Excel·파일 I/O는 응용서비스로 격리하여 도메인 순수성 유지, 테스트 용이성 확보
+- Spring Data JPA로 트랜잭션 경계를 단순화하고 조회/쓰기 모델 일치 유지
+- JWT 기반 보안과 CORS 분리 설정으로 프론트/운영 환경 민첩 대응
+- Testcontainers로 실제 DB 근접 환경 테스트, 회귀 결함 최소화
 
+## 아키텍처(컴포넌트)
 
-## 목차
+- **Interfaces**: `controller` (REST, 인증/고객/입금/환불 등)
+- **Application**: `service` (입금 분배/재계산, 환불 처리, Excel orchestration)
+- **Domain**: `model` (Customer/Phase/DepositHistory/Fee 등), `repository` 인터페이스
+- **Infrastructure**: JPA/Hibernate, MySQL, Security/JWT, Apache POI
 
-- [개요](#개요)
-- [주요 기능](#주요-기능)
-- [아키텍처](#아키텍처)
-- [사용 기술](#사용-기술)
-- [빌드 파일 (build.gradle)](#빌드-파일-buildgradle)
-- [설치 및 실행](#설치-및-실행)
-- [설정](#설정)
-- [API 문서](#api-문서)
-- [프로젝트 구조](#프로젝트-구조)
+## 데이터 모델(ERD 스케치)
 
----
+핵심 관계: `Customer 1 - N Phase`, `Customer 1 - N DepositHistory`, `Fee 1 - N FeePerPhase`. 상태 요약은 `Status`에 집계 저장.
 
-## 개요
+## 주요 시나리오(시퀀스)
 
-**Lotting Backend 애플리케이션**은 Spring Boot와 관련 기술들을 활용하여 고객 데이터 관리, 다중 단계 입금 분배, 환불 처리 등을 체계적으로 처리합니다. RESTful API를 제공하여 프론트엔드와 연동하며, JWT 기반 인증, 파일 업로드/다운로드, SSE(Server-Sent Events)를 통한 진행률 알림 등 다양한 기능을 갖추고 있습니다.
+1) 고객 생성 → 타입/군/차순에 맞는 `Fee` 조회 → `Phase` 자동 생성(예정일/금액 세팅) → 저장 후 상태 초기화
+2) 입금 생성(일반) → `recalculateEverything` → 차수 순서로 부족분 충당, 완납 시 `fullpaiddate` 세팅 → 상태 집계 업데이트
+3) 입금 생성(대출/자납) → 지정 차수에 한도 내 분배 → `allocationDetail` 기록 → 상태 업데이트
 
----
+## 성능/이슈/트레이드오프
 
-## 주요 기능
+- 재계산은 단순/일관 우선으로 순차 처리: 대량 데이터 시 배치 단위/페이지 처리 필요
+- Excel I/O는 스레드·메모리 압박 가능 → 템플릿/스트리밍 사용, 캐시 적용
+- 원장성 보장을 위해 “분배 내역은 불변 기록 + 상태 집계는 파생” 패턴 사용
 
-- **사용자 인증:** JWT를 이용한 안전한 로그인 및 회원가입 기능
-- **고객 관리:** 고객 정보의 생성, 조회, 수정, 삭제(CRUD) 및 단계별 입금 배분
-- **입금/납입 처리:** 일반 입금 및 대출/자납 입금의 자동 분배 및 재계산 처리
-- **환불 관리:** Excel 기반 환불 내역 업로드/다운로드 및 진행 상황 SSE 제공
-- **파일 처리:** 문서 및 Excel 템플릿 파일의 업로드/다운로드 기능
-- **REST API:** 인증, 고객, 입금내역, 수수료, 공지사항, 단계, 환불 관련 API 제공
-- **보안:** Spring Security 및 CORS 설정을 통한 안전한 API 보호
+## 회고
 
----
+- 잘된 점: 도메인 규칙 응집, 운영 시 시나리오 가시성, Testcontainers로 회귀 방지
+- 어려웠던 점: 복잡한 예외 케이스(대출/자납/면제/할인 동시), 엑셀 포맷 다양성 대응
+- 다음: 비동기 이벤트 기반 정산, 대용량 배치/아카이빙, CQRS로 조회 성능 개선
 
-## 아키텍처
+## API 명세
 
-애플리케이션은 아래와 같이 계층별로 명확히 구분되어 있습니다.
+- springdoc-openapi: 앱 실행 후 `http://localhost:8080/swagger-ui` 방문
+- 예시(cURL)
 
-- **Controller 계층:** 클라이언트와의 REST API 통신 담당  
-  (예: `AuthController`, `CustomerController`, `DepositHistoryController`, `RefundController` 등)
-- **Service 계층:** 핵심 비즈니스 로직 처리 담당  
-  (예: 고객 데이터 처리, 입금/납입 분배, 환불 처리, Excel 파일 작업 등)
-- **Repository 계층:** Spring Data JPA를 통한 데이터 영속화 및 쿼리 실행
-- **도메인 모델:** 고객, 입금내역, 단계(Phase), 수수료, 공지사항, 관리자, 환불 등 비즈니스 엔티티 관리
-- **보안:** JWT 기반 인증/인가 및 Spring Security 설정
-- **유틸리티:** FileCache 등 헬퍼 클래스 제공
-
----
-
-## 사용 기술
-
-- **Java 17 이상**
-- **Spring Boot**
-- **Spring Data JPA**
-- **Spring Security**
-- **JWT (JSON Web Token)**
-- **Apache POI** – Excel 파일 처리
-- **Lombok** – 코드 간소화 (getter/setter, equals/hashCode 등)
-- **MySQL** – 데이터베이스 (Connector/J 사용)
-- **Guava** – 추가 유틸리티 지원
-- **Maven/Gradle** – 빌드 및 의존성 관리 (아래 Gradle 스크립트 참조)
-
----
-
-## 빌드 파일 (build.gradle)
-
-다음은 프로젝트에서 사용하는 Gradle 빌드 스크립트 예시입니다.
-
-```gradle
-plugins {
-	id 'java'
-	id 'org.springframework.boot' version '3.3.5'
-	id 'io.spring.dependency-management' version '1.1.6'
-}
-
-group = 'com.audora'
-version = '0.0.1-SNAPSHOT'
-
-java {
-	toolchain {
-		languageVersion = JavaLanguageVersion.of(17)
-	}
-}
-
-repositories {
-	mavenCentral()
-}
-
-dependencies {
-	implementation 'org.springframework.boot:spring-boot-starter-web'
-	implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
-	runtimeOnly 'com.mysql:mysql-connector-j'
-	compileOnly 'org.projectlombok:lombok'
-	annotationProcessor 'org.projectlombok:lombok'
-	implementation 'org.springframework.boot:spring-boot-starter-security'
-	testImplementation 'org.springframework.boot:spring-boot-starter-test'
-
-	implementation 'com.google.guava:guava:31.1-jre'
-	implementation 'io.jsonwebtoken:jjwt-api:0.11.5'
-	runtimeOnly 'io.jsonwebtoken:jjwt-impl:0.11.5'
-	runtimeOnly 'io.jsonwebtoken:jjwt-jackson:0.11.5'
-
-	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
-	developmentOnly 'org.springframework.boot:spring-boot-devtools'
-
-	implementation 'org.apache.poi:poi:5.2.2'
-	implementation 'org.apache.poi:poi-ooxml:5.2.2'
-}
-
-tasks.named('test') {
-	useJUnitPlatform()
-}
+```bash
+curl -X POST "http://localhost:8080/api/auth/signin" -H "Content-Type: application/json" -d '{"username":"admin","password":"pass"}'
 ```
-## 설치 및 실행 저장소 클론:
-```
-git clone https://github.com/your-org/lotting_backend.git
-cd lotting_backend
-```
-## 프로젝트 빌드:
 
-JDK 17 이상과 Gradle이 설치되어 있어야 합니다. 다음 명령어로 빌드를 진행합니다.
-```
-./gradlew clean build
-```
-## 애플리케이션 실행:
+## 테스트 전략
 
-Gradle로 실행하거나 빌드된 jar 파일을 실행합니다.
+- 통합: Testcontainers + `@SpringBootTest`로 고객 생성/입금 분배/연체료 계산 등 핵심 5~8개
+- 단위: Mockito로 서비스 단 로직 검증
 
-```
-./gradlew bootRun
-```
-또는
+## 운영 기록
 
-```
-java -jar build/libs/lotting_backend-0.0.1-SNAPSHOT.jar
-```
-## 설정
-
-애플리케이션 설정은 application.properties 또는 application.yml 파일로 관리됩니다. 주요 설정 항목은 다음과 같습니다.
-
-- CORS 설정: allowed.origins 값 설정 (SecurityConfig에서 주입)
-
-- JWT 설정: jwt.secret (최소 32자 이상) 및 jwt.expirationMs 설정
-
-- 데이터베이스: MySQL 연결 정보
-
-- 파일 업로드 경로: file.upload-dir 설정
-
-- 참고: JWT secret은 보안을 위해 최소 32자 이상이어야 합니다.
-
-## API 문서
-API는 아래와 같은 URI로 제공됩니다.
-
-- 인증: /api/auth
-
-  - 로그인: POST /api/auth/signin
-
-  - 회원가입: POST /api/auth/signup
-
-- 고객 관리: /customers
-
-    - 고객 생성, 조회, 수정, 삭제 및 단계 관련 엔드포인트 제공
-
-- 입금내역: /deposit 및 /depositlist
-
-    - 입금내역 관련 CRUD 작업
-
-- Excel 파일 처리:
-
-    - 입금 Excel 업로드/다운로드 진행: /api/deposithistory/excel
-
-  - 고객 등록 Excel 생성: /files/format1/{id}, /files/format2/{id}
-
-- 수수료: /fees
-
-- 공지사항: /api/notices
-
-- 환불: /api/refunds
-
+- 버그: 특정 케이스에서 `depositPhase1` 수기값이 분배로직을 덮어씀 → 무시 규칙 추가(`0/1/2` 외 값은 분배 제외) → 재발 방지로 입력 검증 강화
 
 ## 프로젝트 구조
-```├── src
-│   ├── main
-│   │   ├── java
-│   │   │   └── com
-│   │   │       └── audora
-│   │   │           └── lotting_be
-│   │   │               ├── config            // 보안 및 애플리케이션 설정
-│   │   │               ├── controller        // REST API 컨트롤러
-│   │   │               ├── model             // 도메인 모델 및 임베디드 엔티티
-│   │   │               ├── payload           // 요청/응답 DTO
-│   │   │               ├── repository        // JPA 리포지토리
-│   │   │               ├── security          // JWT 및 사용자 상세 정보 서비스
-│   │   │               ├── service           // 핵심 비즈니스 로직 서비스
-│   │   │               └── util              // 유틸리티 클래스 (FileCache 등)
-│   │   └── resources
-│   │       ├── application.properties        // 애플리케이션 설정
-│   │       └── excel_templates               // Excel 템플릿 파일
-└── README.md
-```
+
+`config`, `controller`, `model`, `payload`, `repository`, `security`, `service`, `util`
+
+## 참고 자료
+
+- [사용 설명서 (PDF)](./사용설명서.pdf)
+- [전산화 작업 설명 및 요약 (PDF)](./전산화%20작업%20설명%20및%20요약.pdf)

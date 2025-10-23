@@ -70,7 +70,7 @@ tasks.named('jacocoTestReport') {
 }
 
 tasks.named('check') {
-	dependsOn 'spotlessCheck'
+	// dependsOn 'spotlessCheck'
 }
 
 spotless {

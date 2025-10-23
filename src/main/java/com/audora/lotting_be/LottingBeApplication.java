@@ -6,8 +6,7 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 @SpringBootApplication
 public class LottingBeApplication {
 
-	public static void main(String[] args) {
-		SpringApplication.run(LottingBeApplication.class, args);
-	}
-
+  public static void main(String[] args) {
+    SpringApplication.run(LottingBeApplication.class, args);
+  }
 }

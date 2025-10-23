@@ -11,17 +11,18 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class UserDetailsServiceImpl implements UserDetailsService {
 
-    @Autowired
-    ManagerRepository managerRepository;
+  @Autowired ManagerRepository managerRepository;
 
-    @Override
-    @Transactional
-    public UserDetails loadUserByUsername(String username)
-            throws UsernameNotFoundException {
-        Manager manager = managerRepository.findByUsername(username)
-                .orElseThrow(() ->
-                        new UsernameNotFoundException("Manager Not Found with username: " + username));
+  @Override
+  @Transactional
+  public UserDetails loadUserByUsername(String username) throws UsernameNotFoundException {
+    Manager manager =
+        managerRepository
+            .findByUsername(username)
+            .orElseThrow(
+                () ->
+                    new UsernameNotFoundException("Manager Not Found with username: " + username));
 
-        return UserDetailsImpl.build(manager);
-    }
+    return UserDetailsImpl.build(manager);
+  }
 }

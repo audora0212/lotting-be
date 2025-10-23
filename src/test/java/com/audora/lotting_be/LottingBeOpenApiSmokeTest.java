@@ -6,11 +6,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 @SpringBootTest
 public class LottingBeOpenApiSmokeTest {
 
-    @Test
-    void contextLoads() {
-        // Just verify context including OpenAPI config loads
-    }
+  @Test
+  void contextLoads() {
+    // Just verify context including OpenAPI config loads
+  }
 }
-
-
-

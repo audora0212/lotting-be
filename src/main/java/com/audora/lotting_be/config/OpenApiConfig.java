@@ -9,16 +9,10 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 public class OpenApiConfig {
 
-    @Bean
-    public OpenAPI lottingOpenAPI() {
-        return new OpenAPI()
-                .info(new Info().title("Lotting API")
-                        .description("Lotting Backend OpenAPI")
-                        .version("v1"))
-                .externalDocs(new ExternalDocumentation().description("README")
-                        .url("https://example.com"));
-    }
+  @Bean
+  public OpenAPI lottingOpenAPI() {
+    return new OpenAPI()
+        .info(new Info().title("Lotting API").description("Lotting Backend OpenAPI").version("v1"))
+        .externalDocs(new ExternalDocumentation().description("README").url("https://example.com"));
+  }
 }
-
-
-

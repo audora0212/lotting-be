@@ -1,72 +1,38 @@
-# Lotting Backend
+# Lotting · 백엔드
 
-## 개요(문제정의/요구사항)
+민간임대주택 회원의 납부 일정과 입금, 환불 내역을 관리하는 Spring Boot API입니다. [관리 화면](https://github.com/audora0212/lotting)에서 입금 내역을 등록하면 차수별로 낸 금액과 앞으로 낼 금액을 계산합니다.
 
-- 도심역 민간임대주택 준비위의 회원·입금·단계별 납입·환불을 전산화
-- 대출/자납, 면제/할인 등 복잡한 금전 로직을 데이터로 일관 처리
-- 대용량 엑셀 업/다운, 진행상황 피드백, 보안·권한 관리 필요
+## 한 번에 두 차수의 납부금을 보내면
 
-## 왜 이런 설계를 택했는지
+[통합 테스트](https://github.com/audora0212/lotting-be/blob/test/src/test/java/com/audora/lotting_be/CustomerServiceIntegrationTest.java#L98-L150)에는 차수마다 5,000원씩 내야 하는 회원이 7,000원을 한 번에 입금하는 경우가 있습니다.
 
-- 단순 CRUD를 넘어선 “금전 분배 규칙”을 명확히 하기 위해 도메인 중심 설계(Service 중심 규칙, Entity 최소 책임) 채택
-- 입금 분배·상태 재계산을 순차/원자적으로 처리하도록 `CustomerService.recalculateEverything`에 응집
-- Excel·파일 I/O는 응용서비스로 격리하여 도메인 순수성 유지, 테스트 용이성 확보
-- Spring Data JPA로 트랜잭션 경계를 단순화하고 조회/쓰기 모델 일치 유지
-- JWT 기반 보안과 CORS 분리 설정으로 프론트/운영 환경 민첩 대응
-- Testcontainers로 실제 DB 근접 환경 테스트, 회귀 결함 최소화
+| 차수 | 납부 예정액 | 이번 입금에서 배분한 금액 | 남은 금액 |
+| --- | ---: | ---: | ---: |
+| 1차 | 5,000원 | 5,000원 | 0원 |
+| 2차 | 5,000원 | 2,000원 | 3,000원 |
 
-## 아키텍처(컴포넌트)
+[일반 입금](https://github.com/audora0212/lotting-be/blob/test/src/main/java/com/audora/lotting_be/service/CustomerService.java#L297-L349)은 앞 차수의 부족분부터 채웁니다. [대출·자납 금액은 지정된 차수에 배분합니다](https://github.com/audora0212/lotting-be/blob/test/src/main/java/com/audora/lotting_be/service/CustomerService.java#L117-L179).
 
-- **Interfaces**: `controller` (REST, 인증/고객/입금/환불 등)
-- **Application**: `service` (입금 분배/재계산, 환불 처리, Excel orchestration)
-- **Domain**: `model` (Customer/Phase/DepositHistory/Fee 등), `repository` 인터페이스
-- **Infrastructure**: JPA/Hibernate, MySQL, Security/JWT, Apache POI
+## 과거 입금이 바뀌면
 
-## 데이터 모델(ERD 스케치)
+앞선 거래가 바뀌면 이후 입금에서 어느 차수를 얼마나 채워야 하는지도 달라집니다. 그래서 회원별로 [납부 상태를 다시 계산](https://github.com/audora0212/lotting-be/blob/test/src/main/java/com/audora/lotting_be/service/CustomerService.java#L79-L201)합니다.
 
-핵심 관계: `Customer 1 - N Phase`, `Customer 1 - N DepositHistory`, `Fee 1 - N FeePerPhase`. 상태 요약은 `Status`에 집계 저장.
+1. 차수별 납입액과 완납일을 초기화하고 면제·할인을 반영해 납부 예정액을 구합니다.
+2. 입금 내역을 거래 시각순으로 정렬한 뒤 각 차수에 다시 배분합니다.
+3. 완납일과 미납액, 초과 입금액을 갱신합니다.
 
-## 주요 시나리오(시퀀스)
+회원의 거래 이력이 길수록 다시 읽고 계산할 내역도 늘어납니다.
 
-1) 고객 생성 → 타입/군/차순에 맞는 `Fee` 조회 → `Phase` 자동 생성(예정일/금액 세팅) → 저장 후 상태 초기화
-2) 입금 생성(일반) → `recalculateEverything` → 차수 순서로 부족분 충당, 완납 시 `fullpaiddate` 세팅 → 상태 집계 업데이트
-3) 입금 생성(대출/자납) → 지정 차수에 한도 내 분배 → `allocationDetail` 기록 → 상태 업데이트
+## 엑셀 처리
 
-## 성능/이슈/트레이드오프
+여러 건을 한꺼번에 등록할 때는 [입금](src/main/java/com/audora/lotting_be/service/DepositExcelService.java)과 [환불](src/main/java/com/audora/lotting_be/service/RefundService.java) 파일을 나눠 처리하고, 진행 상황을 SSE로 관리 화면에 전달합니다.
 
-- 재계산은 단순/일관 우선으로 순차 처리: 대량 데이터 시 배치 단위/페이지 처리 필요
-- Excel I/O는 스레드·메모리 압박 가능 → 템플릿/스트리밍 사용, 캐시 적용
-- 원장성 보장을 위해 “분배 내역은 불변 기록 + 상태 집계는 파생” 패턴 사용
+## 개발 환경
 
-## 회고
+Java 17 · Spring Boot · Spring Data JPA · MySQL · Apache POI
 
-- 잘된 점: 도메인 규칙 응집, 운영 시 시나리오 가시성, Testcontainers로 회귀 방지
-- 어려웠던 점: 복잡한 예외 케이스(대출/자납/면제/할인 동시), 엑셀 포맷 다양성 대응
-- 다음: 비동기 이벤트 기반 정산, 대용량 배치/아카이빙, CQRS로 조회 성능 개선
+[회원·납부 통합 테스트](src/test/java/com/audora/lotting_be/CustomerServiceIntegrationTest.java)는 Testcontainers로 MySQL을 띄웁니다. Docker가 실행 중인 환경에서 아래 명령으로 확인할 수 있습니다.
 
-## API 명세
-
-- springdoc-openapi: 앱 실행 후 `http://localhost:8080/swagger-ui` 방문
-- 예시(cURL)
-
-```bash
-curl -X POST "http://localhost:8080/api/auth/signin" -H "Content-Type: application/json" -d '{"username":"admin","password":"pass"}'
+```sh
+./gradlew test --tests '*CustomerServiceIntegrationTest'
 ```
-
-## 테스트 전략
-
-- 통합: Testcontainers + `@SpringBootTest`로 고객 생성/입금 분배/연체료 계산 등 핵심 5~8개
-- 단위: Mockito로 서비스 단 로직 검증
-
-## 운영 기록
-
-- 버그: 특정 케이스에서 `depositPhase1` 수기값이 분배로직을 덮어씀 → 무시 규칙 추가(`0/1/2` 외 값은 분배 제외) → 재발 방지로 입력 검증 강화
-
-## 프로젝트 구조
-
-`config`, `controller`, `model`, `payload`, `repository`, `security`, `service`, `util`
-
-## 참고 자료
-
-- [사용 설명서 (PDF)](./사용설명서.pdf)
-- [전산화 작업 설명 및 요약 (PDF)](./전산화%20작업%20설명%20및%20요약.pdf)

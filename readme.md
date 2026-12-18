@@ -1,6 +1,6 @@
 # Lotting Backend
 
-민간임대주택 회원의 납부 일정과 입금·환불 내역을 관리하는 API입니다. [관리 화면](https://github.com/audora0212/lotting)에서 입금을 등록하면 어느 차수까지 완납했고 얼마가 남았는지 계산합니다.
+민간임대주택 회원별로 납부 일정, 입금 내역, 환불 내역을 관리하는 API입니다. [관리 화면](https://github.com/audora0212/lotting)에서 입금을 등록하면 어느 차수까지 완납했고 얼마가 남았는지 계산합니다.
 
 ## 한 번에 두 차수의 납부금을 보내면
 
@@ -27,7 +27,7 @@
 
 ## 테스트
 
-Java 17, Spring Boot, Spring Data JPA, MySQL, Apache POI를 사용합니다. [회원·납부 통합 테스트](src/test/java/com/audora/lotting_be/CustomerServiceIntegrationTest.java)는 Testcontainers로 MySQL을 띄우므로 Docker를 먼저 실행해 주세요.
+Java 17, Spring Boot, Spring Data JPA, MySQL, Apache POI를 사용합니다. [회원 관리와 납부 처리 통합 테스트](src/test/java/com/audora/lotting_be/CustomerServiceIntegrationTest.java)는 Testcontainers로 MySQL을 띄우므로 Docker를 먼저 실행해 주세요.
 
 ```sh
 ./gradlew test --tests '*CustomerServiceIntegrationTest'
